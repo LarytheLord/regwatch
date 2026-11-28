@@ -18,9 +18,14 @@ FIELDS = [
     "expected_date", "approved_by", "notes",                # 4(d), 4(e)
 ]
 
-ROW = re.compile(
-    r"CERT-In Advisory\s*(CIAD-\d{4}-\d{4}).*?\(\s*([A-Za-z]+ \d{1,2}, \d{4})\s*\)\s*(.*?)(?=CERT-In Advisory|Previous|$)",
-    re.S)
+def _row_re(label, prefix):
+    return re.compile(
+        rf"CERT-In {label}\s*({prefix}-\d{{4}}-\d{{4}}).*?\(\s*([A-Za-z]+ \d{{1,2}}, \d{{4}})\s*\)\s*(.*?)(?=CERT-In {label}|Previous|$)",
+        re.S)
+
+
+ROW = _row_re("Advisory", "CIAD")
+NOTE_ROW = _row_re("Vulnerability Note", "CIVN")
 
 
 def _text(page):
@@ -30,8 +35,17 @@ def _text(page):
 
 def parse_advisories(page):
     """Rows of id, date (ISO), title, url from one CERT-In advisory list page."""
+    return _parse(page, ROW)
+
+
+def parse_notes(page):
+    """Same rows from one CERT-In vulnerability note (CIVN) list page."""
+    return _parse(page, NOTE_ROW)
+
+
+def _parse(page, row_re):
     out, seen = [], set()
-    for m in ROW.finditer(_text(page)):
+    for m in row_re.finditer(_text(page)):
         aid = m.group(1)
         if aid in seen:
             continue
@@ -76,24 +90,36 @@ def stale_note(state_path, today=None, max_days=2):
     return f"STALE: last successful CERT-In fetch {last} ({days} days ago); register may be missing advisories"
 
 
-def fetch_year(year, max_pages=20, pause=2.0, tries=3, wait=20.0):
-    """All advisories CERT-In lists for a year. Read-only; pages use a session cookie."""
+LISTS = {"PUBADVLIST02": parse_advisories, "VLNLIST02": parse_notes}
+
+
+def _opener_get(tries=3, wait=20.0):
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    get = with_retries(lambda u: op.open(urllib.request.Request(u, headers=UA), timeout=40)
-                       .read().decode("utf-8", "replace"), tries=tries, wait=wait)
-    rows = parse_advisories(get(f"{BASE}/s2cMainServlet?pageid=PUBADVLIST02&year={year}"))
-    offset = len(rows)
+    return with_retries(lambda u: op.open(urllib.request.Request(u, headers=UA), timeout=40)
+                        .read().decode("utf-8", "replace"), tries=tries, wait=wait)
+
+
+def fetch_list(pageid, year, max_pages=60, pause=2.0, tries=3, wait=20.0):
+    """Every item on one CERT-In yearly list, following Next pages until nothing new appears.
+    Page size differs by list (15 advisories, 20 notes), so stop on no new ids, not on size."""
+    parse, get = LISTS[pageid], _opener_get(tries, wait)
+    url = f"{BASE}/s2cMainServlet?pageid={pageid}&year={year}"
+    rows = parse(get(url))
     for _ in range(max_pages):
-        if not rows or offset % 15:
+        if not rows:
             break
         time.sleep(pause)
-        more = [r for r in parse_advisories(get(f"{BASE}/s2cMainServlet?pageid=PUBADVLIST02&year={year}&next={offset}"))
-                if r["id"] not in {x["id"] for x in rows}]
+        have = {r["id"] for r in rows}
+        more = [r for r in parse(get(f"{url}&next={len(rows)}")) if r["id"] not in have]
         if not more:
             break
         rows += more
-        offset += len(more)
     return rows
+
+
+def fetch_year(year, **kw):
+    """Advisories and vulnerability notes for a year; the circular names both."""
+    return fetch_list("PUBADVLIST02", year, **kw) + fetch_list("VLNLIST02", year, **kw)
 
 
 def _read(path):

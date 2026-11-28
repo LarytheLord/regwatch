@@ -11,7 +11,8 @@ each one. The tracking mechanism (para 4(a)) must be in place within 30 days, th
 
     python3 -m regwatch certin --year 2026 --register certin_register.csv
 
-- Pulls the CERT-In advisory list for the year (read-only, 2 s between pages).
+- Pulls both lists the circular names for the year: advisories (CIAD) and vulnerability
+  notes (CIVN). Read-only, 2 s between pages. For 2026 that is 62 advisories and 580 notes.
 - Appends advisories not yet in the register, stamped with the date received.
 - Never changes a row a person has filled in.
 - Prints how many still have no applicability assessment.
@@ -35,7 +36,6 @@ Para 5: duties 4(b) to 4(e) apply only to items CERT-In issued on or after 25 No
 Older rows can stay unassessed. Para 6 allows a group-level arrangement if these records
 stay with the regulated entity.
 
-Not covered yet: CERT-In vulnerability notes (CIVN), which the circular also names.
 Not legal advice; read the circular itself.
 
 Tests: `python3 -m unittest discover -s tests` (offline, uses a saved page).
