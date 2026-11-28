@@ -4,7 +4,7 @@ Para 4(a): receive, monitor and track advisories. 4(b): assess applicability.
 4(c): apply countermeasures. 4(d): document any deviation. 4(e): keep verifiable records.
 The register is a CSV. New advisories are appended; rows a person filled in are never changed.
 """
-import csv, html, http.cookiejar, os, re, time, urllib.request
+import csv, html, http.cookiejar, json, os, re, time, urllib.request
 from datetime import datetime
 
 BASE = "https://www.cert-in.org.in"
@@ -43,10 +43,44 @@ def parse_advisories(page):
     return out
 
 
-def fetch_year(year, max_pages=20, pause=2.0):
+def with_retries(get, tries=3, wait=20.0):
+    """Wrap get(url) so network errors are retried with a growing pause. Last error is raised."""
+    def wrapped(url):
+        for n in range(1, tries + 1):
+            try:
+                return get(url)
+            except OSError:
+                if n == tries:
+                    raise
+                time.sleep(wait * n)
+    return wrapped
+
+
+def record_success(state_path, today=None):
+    """Remember the date of the last complete fetch."""
+    with open(state_path, "w") as f:
+        json.dump({"last_success": today or datetime.now().strftime("%Y-%m-%d")}, f)
+
+
+def stale_note(state_path, today=None, max_days=2):
+    """Empty string if the last complete fetch is recent, else a warning for the auditor trail."""
+    today = datetime.strptime(today or datetime.now().strftime("%Y-%m-%d"), "%Y-%m-%d")
+    try:
+        with open(state_path) as f:
+            last = json.load(f)["last_success"]
+    except (OSError, ValueError, KeyError):
+        return "STALE: CERT-In list never fetched successfully; register may be missing advisories"
+    days = (today - datetime.strptime(last, "%Y-%m-%d")).days
+    if days <= max_days:
+        return ""
+    return f"STALE: last successful CERT-In fetch {last} ({days} days ago); register may be missing advisories"
+
+
+def fetch_year(year, max_pages=20, pause=2.0, tries=3, wait=20.0):
     """All advisories CERT-In lists for a year. Read-only; pages use a session cookie."""
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    get = lambda u: op.open(urllib.request.Request(u, headers=UA), timeout=40).read().decode("utf-8", "replace")
+    get = with_retries(lambda u: op.open(urllib.request.Request(u, headers=UA), timeout=40)
+                       .read().decode("utf-8", "replace"), tries=tries, wait=wait)
     rows = parse_advisories(get(f"{BASE}/s2cMainServlet?pageid=PUBADVLIST02&year={year}"))
     offset = len(rows)
     for _ in range(max_pages):
