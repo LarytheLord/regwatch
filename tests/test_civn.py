@@ -19,7 +19,7 @@ class ParseNotes(unittest.TestCase):
         r = self.rows[0]
         self.assertEqual(r["date"], "2026-11-27")
         self.assertEqual(r["title"], "Multiple Vulnerabilities in Mitel MiCollab")
-        self.assertTrue(r["url"].endswith("pageid=PUBVLNOTES02&VLCODE=CIVN-2026-0580"))
+        self.assertTrue(r["url"].endswith("pageid=PUBVLNOTES01&VLCODE=CIVN-2026-0580"))
 
     def test_last_title_has_no_footer(self):
         self.assertEqual(self.rows[-1]["title"], "Local Privilege Escalation Vulnerability in Check Point")

@@ -35,15 +35,24 @@ def _text(page):
 
 def parse_advisories(page):
     """Rows of id, date (ISO), title, url from one CERT-In advisory list page."""
-    return _parse(page, ROW)
+    return _parse(page, ROW, "PUBVLNOTES02")
 
 
 def parse_notes(page):
-    """Same rows from one CERT-In vulnerability note (CIVN) list page."""
-    return _parse(page, NOTE_ROW)
+    """Same rows from one CERT-In vulnerability note (CIVN) list page. Notes use a different detail page id."""
+    return _parse(page, NOTE_ROW, "PUBVLNOTES01")
 
 
-def _parse(page, row_re):
+SEVERITY = re.compile(r"Severity Rating\s*:?\s*([A-Za-z]+)")
+
+
+def parse_severity(page):
+    """CERT-In's own severity rating from a detail page, upper case; empty if the page has none."""
+    m = SEVERITY.search(_text(page))
+    return m.group(1).upper() if m else ""
+
+
+def _parse(page, row_re, detail_pageid):
     out, seen = [], set()
     for m in row_re.finditer(_text(page)):
         aid = m.group(1)
@@ -53,7 +62,7 @@ def _parse(page, row_re):
         date = datetime.strptime(m.group(2), "%B %d, %Y").strftime("%Y-%m-%d")
         title = re.split(r"\s*\|?\s*(?:Next\b|Previous\b)", m.group(3))[0].strip(" |")
         out.append({"id": aid, "date": date, "title": title,
-                    "url": f"{BASE}/s2cMainServlet?pageid=PUBVLNOTES02&VLCODE={aid}"})
+                    "url": f"{BASE}/s2cMainServlet?pageid={detail_pageid}&VLCODE={aid}"})
     return out
 
 
@@ -133,18 +142,45 @@ def update_register(path, advisories, today=None):
     """Append advisories not yet in the register. Returns the ids added."""
     today = today or datetime.now().strftime("%Y-%m-%d")
     rows = _read(path)
-    have = {r["id"] for r in rows}
+    have = {r["id"]: r for r in rows}
     added = []
     for a in advisories:
         if a["id"] in have:
+            if a.get("url"):
+                have[a["id"]]["url"] = a["url"]  # machine column: keep the link current
             continue
         rows.append({**{k: "" for k in FIELDS}, **{k: a.get(k, "") for k in ("id", "date", "title", "url")},
                      "received_on": today})
-        have.add(a["id"]); added.append(a["id"])
-    rows.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
-    with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS); w.writeheader(); w.writerows(rows)
+        have[a["id"]] = rows[-1]; added.append(a["id"])
+    _write(path, rows)
     return added
+
+
+def _write(path, rows):
+    rows.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS); w.writeheader(); w.writerows(rows)
+    os.replace(tmp, path)
+
+
+def fill_severity(path, get, limit=50, pause=2.0):
+    """Fill CERT-In's severity rating for rows whose severity is empty, newest first, at most
+    `limit` page fetches per run. A value already in the column is never changed. Pages with no
+    rating get NOT STATED so they are not fetched again. Saves after every row."""
+    rows = _read(path)
+    done = 0
+    for r in sorted(rows, key=lambda r: (r["date"], r["id"]), reverse=True):
+        if done >= limit:
+            break
+        if r["severity"].strip() or not r["url"]:
+            continue
+        if done:
+            time.sleep(pause)
+        r["severity"] = parse_severity(get(r["url"])) or "NOT STATED"
+        done += 1
+        _write(path, rows)
+    return done
 
 
 def untriaged(path):

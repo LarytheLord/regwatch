@@ -15,6 +15,10 @@ each one. The tracking mechanism (para 4(a)) must be in place within 30 days, th
   notes (CIVN). Read-only, 2 s between pages. For 2026 that is 62 advisories and 580 notes.
 - Appends advisories not yet in the register, stamped with the date received.
 - Never changes a row a person has filled in.
+- Fills the `severity` column with CERT-In's own rating (CRITICAL, HIGH, ...) from each
+  item's detail page, newest first, up to 50 pages a run (`--severity N`, 0 to skip). A value
+  already in the column is never changed; pages with no rating get `NOT STATED`.
+  Para 4(c) gives critical and high items the highest priority.
 - Prints how many still have no applicability assessment.
 - Retries each page 3 times. If CERT-In still does not answer, it changes nothing,
   prints `FETCH FAILED` and a `STALE:` line with the date of the last good fetch, and
