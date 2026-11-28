@@ -15,6 +15,13 @@ each one. The tracking mechanism (para 4(a)) must be in place within 30 days, th
 - Appends advisories not yet in the register, stamped with the date received.
 - Never changes a row a person has filled in.
 - Prints how many still have no applicability assessment.
+- Retries each page 3 times. If CERT-In still does not answer, it changes nothing,
+  prints `FETCH FAILED` and a `STALE:` line with the date of the last good fetch, and
+  exits with code 2. Pass `--max-age-days` to set when a fetch counts as stale (default 2).
+
+Run it daily, for example from cron, and treat exit code 2 as an alert:
+
+    0 9 * * * cd /path/to/regwatch && python3 -m regwatch certin >> regwatch.log 2>&1
 
 | Circular para | Register columns |
 |---|---|
@@ -24,7 +31,13 @@ each one. The tracking mechanism (para 4(a)) must be in place within 30 days, th
 | 4(d) deviations | deviation_reason, risk, compensating_control, expected_date, approved_by |
 | 4(e) records | the CSV itself, plus notes |
 
+Para 5: duties 4(b) to 4(e) apply only to items CERT-In issued on or after 25 Nov 2026.
+Older rows can stay unassessed. Para 6 allows a group-level arrangement if these records
+stay with the regulated entity.
+
 Not covered yet: CERT-In vulnerability notes (CIVN), which the circular also names.
 Not legal advice; read the circular itself.
 
-Tests: `python3 -m unittest discover tests` (offline, uses a saved page).
+Tests: `python3 -m unittest discover -s tests` (offline, uses a saved page).
+
+Python 3.9+, standard library only. MIT licence.
