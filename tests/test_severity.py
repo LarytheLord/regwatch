@@ -61,3 +61,13 @@ class Fill(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Para5(unittest.TestCase):
+    def test_only_items_from_25_nov_2026_are_due(self):
+        p = os.path.join(tempfile.mkdtemp(), "r.csv")
+        rows = [{"id": "CIVN-2026-0570", "date": "2026-11-25", "title": "t", "url": "u"},
+                {"id": "CIVN-2026-0568", "date": "2026-11-20", "title": "t", "url": "u"}]
+        certin.update_register(p, rows, today="2026-11-28")
+        self.assertEqual([r["id"] for r in certin.untriaged(p)], ["CIVN-2026-0570"])
+        self.assertEqual(len(certin.untriaged(p, since="")), 2)

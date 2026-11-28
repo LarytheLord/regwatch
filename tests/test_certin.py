@@ -60,7 +60,7 @@ class RegisterTests(unittest.TestCase):
             path = os.path.join(d, "register.csv")
             update_register(path, [{"id": "X1", "date": "2026-11-20", "title": "a"},
                                    {"id": "X2", "date": "2026-11-21", "title": "b"}], today="2026-11-28")
-            self.assertEqual(sorted(r["id"] for r in untriaged(path)), ["X1", "X2"])
+            self.assertEqual(sorted(r["id"] for r in untriaged(path, since="")), ["X1", "X2"])
 
 
 if __name__ == "__main__":

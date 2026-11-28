@@ -183,6 +183,10 @@ def fill_severity(path, get, limit=50, pause=2.0):
     return done
 
 
-def untriaged(path):
-    """Rows with no applicability assessment yet (4(b) not done)."""
-    return [r for r in _read(path) if not r["applicable"].strip()]
+CIRCULAR_DATE = "2026-11-25"
+
+
+def untriaged(path, since=CIRCULAR_DATE):
+    """Rows with no applicability assessment yet (4(b) not done). Para 5: 4(b)-(e) apply only to
+    items issued on or after the circular date, so older rows are not counted unless since=""."""
+    return [r for r in _read(path) if not r["applicable"].strip() and r["date"] >= since]

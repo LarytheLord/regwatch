@@ -35,7 +35,7 @@ def main(argv=None):
     for i in added:
         print("NEW", i)
     todo = untriaged(a.register)
-    print(f"{len(added)} new; {len(todo)} not yet assessed (para 4(b)); register: {a.register}")
+    print(f"{len(added)} new; {len(todo)} issued since 25 Nov 2026 not yet assessed (para 4(b), para 5); register: {a.register}")
     return 0
 
 
