@@ -1,0 +1,30 @@
+# RegWatch
+
+Small tools that turn new IFSC (GIFT City) regulatory duties into working records.
+
+## certin: CERT-In advisory register
+
+IFSCA circular IFSCA-CSD/MSC/05/2026-DCS (25 Nov 2026) requires every regulated entity
+in the IFSC to track CERT-In advisories and keep verifiable records of what it did about
+each one. The tracking mechanism (para 4(a)) must be in place within 30 days, that is by
+25 Dec 2026.
+
+    python3 -m regwatch certin --year 2026 --register certin_register.csv
+
+- Pulls the CERT-In advisory list for the year (read-only, 2 s between pages).
+- Appends advisories not yet in the register, stamped with the date received.
+- Never changes a row a person has filled in.
+- Prints how many still have no applicability assessment.
+
+| Circular para | Register columns |
+|---|---|
+| 4(a) receive and track | id, date, title, url, received_on |
+| 4(b) assess applicability | applicable, systems, assessed_on, assessed_by |
+| 4(c) countermeasures | severity, countermeasure, done_on |
+| 4(d) deviations | deviation_reason, risk, compensating_control, expected_date, approved_by |
+| 4(e) records | the CSV itself, plus notes |
+
+Not covered yet: CERT-In vulnerability notes (CIVN), which the circular also names.
+Not legal advice; read the circular itself.
+
+Tests: `python3 -m unittest discover tests` (offline, uses a saved page).
