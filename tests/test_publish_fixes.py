@@ -1,0 +1,71 @@
+import csv, os, tempfile, unittest
+from unittest import mock
+from regwatch import certin
+from regwatch.__main__ import main
+
+
+def _tmp():
+    d = tempfile.mkdtemp()
+    return os.path.join(d, "reg.csv"), os.path.join(d, "state.json")
+
+
+class LayoutChange(unittest.TestCase):
+    def test_empty_first_page_is_a_failure_not_zero_new(self):
+        with mock.patch.object(certin, "_opener_get", return_value=lambda u: "<html>new layout</html>"):
+            with self.assertRaises(OSError):
+                certin.fetch_list("PUBADVLIST02", 2026, pause=0)
+
+    def test_main_exits_2_and_keeps_stale_clock(self):
+        reg, state = _tmp()
+        certin.record_success(state, "2026-01-01")
+        with mock.patch.object(certin, "_opener_get", return_value=lambda u: "<html></html>"):
+            rc = main(["certin", "--register", reg, "--state", state, "--severity", "0"])
+        self.assertEqual(rc, 2)
+        self.assertIn("2026-01-01", open(state).read())
+
+    def test_value_error_is_reported_not_traceback(self):
+        reg, state = _tmp()
+        with mock.patch("regwatch.__main__.fetch_year", side_effect=ValueError("bad date")):
+            self.assertEqual(main(["certin", "--register", reg, "--state", state]), 2)
+
+
+class HandEdited(unittest.TestCase):
+    def test_extra_and_missing_columns_survive(self):
+        reg, _ = _tmp()
+        with open(reg, "w", newline="") as f:
+            f.write("id,date,title,url,owner\nCIAD-2026-0001,2026-01-01,t,,alice\n")
+        certin.update_register(reg, [{"id": "CIAD-2026-0002", "date": "2026-01-02", "title": "u", "url": ""}])
+        rows = list(csv.DictReader(open(reg)))
+        self.assertEqual({r["id"]: r["owner"] for r in rows}, {"CIAD-2026-0001": "alice", "CIAD-2026-0002": ""})
+        self.assertEqual(certin.untriaged(reg, since=""), certin.untriaged(reg, since=""))
+
+    def test_person_edited_url_is_kept(self):
+        reg, _ = _tmp()
+        row = {"id": "CIAD-2026-0001", "date": "2026-01-01", "title": "t", "url": certin.BASE + "/s2cMainServlet?pageid=PUBVLNOTES02&VLCODE=CIAD-2026-0001"}
+        certin.update_register(reg, [row])
+        rows = list(csv.DictReader(open(reg)))
+        rows[0]["url"] = "https://intranet.example/ticket/7"
+        certin._write(reg, rows)
+        certin.update_register(reg, [row])
+        self.assertEqual(list(csv.DictReader(open(reg)))[0]["url"], "https://intranet.example/ticket/7")
+
+    def test_formula_title_is_neutralised(self):
+        reg, _ = _tmp()
+        certin.update_register(reg, [{"id": "CIAD-2026-0003", "date": "2026-01-03", "title": "=HYPERLINK(1)", "url": ""}])
+        self.assertTrue(list(csv.DictReader(open(reg)))[0]["title"].startswith("'="))
+
+
+class Severity(unittest.TestCase):
+    def test_blank_rating_does_not_capture_next_label(self):
+        self.assertEqual(certin.parse_severity("<p>Severity Rating: </p><p>Software Affected</p>"), "")
+
+    def test_non_certin_url_is_not_fetched(self):
+        reg, _ = _tmp()
+        certin.update_register(reg, [{"id": "CIAD-2026-0004", "date": "2026-01-04", "title": "t", "url": "file:///etc/passwd"}])
+        calls = []
+        certin.fill_severity(reg, lambda u: calls.append(u) or "", pause=0)
+        self.assertEqual(calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,13 +2,13 @@
 
 Para 4(a): receive, monitor and track advisories. 4(b): assess applicability.
 4(c): apply countermeasures. 4(d): document any deviation. 4(e): keep verifiable records.
-The register is a CSV. New advisories are appended; rows a person filled in are never changed.
+The register is a CSV. New advisories are appended; columns a person fills in are never changed.
 """
 import csv, html, http.cookiejar, json, os, re, time, urllib.request
 from datetime import datetime
 
 BASE = "https://www.cert-in.org.in"
-UA = {"User-Agent": "Mozilla/5.0"}
+UA = {"User-Agent": "regwatch/0.2 (+https://github.com/LarytheLord/regwatch)"}
 
 FIELDS = [
     "id", "date", "title", "url", "received_on",          # 4(a)
@@ -43,7 +43,7 @@ def parse_notes(page):
     return _parse(page, NOTE_ROW, "PUBVLNOTES01")
 
 
-SEVERITY = re.compile(r"Severity Rating\s*:?\s*([A-Za-z]+)")
+SEVERITY = re.compile(r"Severity Rating\s*:?\s*(CRITICAL|HIGH|MEDIUM|LOW)\b", re.I)
 
 
 def parse_severity(page):
@@ -80,16 +80,18 @@ def with_retries(get, tries=3, wait=20.0):
 
 
 def record_success(state_path, today=None):
-    """Remember the date of the last complete fetch."""
-    with open(state_path, "w") as f:
+    """Remember the date of the last complete fetch (atomic write)."""
+    tmp = state_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"last_success": today or datetime.now().strftime("%Y-%m-%d")}, f)
+    os.replace(tmp, state_path)
 
 
 def stale_note(state_path, today=None, max_days=2):
     """Empty string if the last complete fetch is recent, else a warning for the auditor trail."""
     today = datetime.strptime(today or datetime.now().strftime("%Y-%m-%d"), "%Y-%m-%d")
     try:
-        with open(state_path) as f:
+        with open(state_path, encoding="utf-8") as f:
             last = json.load(f)["last_success"]
     except (OSError, ValueError, KeyError):
         return "STALE: CERT-In list never fetched successfully; register may be missing advisories"
@@ -114,6 +116,10 @@ def fetch_list(pageid, year, max_pages=60, pause=2.0, tries=3, wait=20.0):
     parse, get = LISTS[pageid], _opener_get(tries, wait)
     url = f"{BASE}/s2cMainServlet?pageid={pageid}&year={year}"
     rows = parse(get(url))
+    if not rows:
+        # A list page with no rows means CERT-In changed its layout or served an error page.
+        # Treat it as a failed fetch so the stale clock is not reset.
+        raise OSError(f"no items parsed from {url}; page layout may have changed")
     for _ in range(max_pages):
         if not rows:
             break
@@ -134,8 +140,10 @@ def fetch_year(year, **kw):
 def _read(path):
     if not os.path.exists(path):
         return []
-    with open(path, newline="") as f:
-        return list(csv.DictReader(f))
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    # Tolerate hand-edited files: missing columns and short rows become "", extra columns are kept.
+    return [{**{k: "" for k in FIELDS}, **{k: (v or "") for k, v in r.items() if k is not None}} for r in rows]
 
 
 def update_register(path, advisories, today=None):
@@ -146,21 +154,30 @@ def update_register(path, advisories, today=None):
     added = []
     for a in advisories:
         if a["id"] in have:
-            if a.get("url"):
-                have[a["id"]]["url"] = a["url"]  # machine column: keep the link current
+            old = have[a["id"]]["url"]
+            if a.get("url") and (not old or old.startswith(BASE + "/s2cMainServlet?pageid=PUBVLNOTES0")):
+                have[a["id"]]["url"] = a["url"]  # only empty or tool-made CERT-In links are refreshed
             continue
-        rows.append({**{k: "" for k in FIELDS}, **{k: a.get(k, "") for k in ("id", "date", "title", "url")},
-                     "received_on": today})
+        new = {k: a.get(k, "") for k in ("id", "date", "title", "url")}
+        new["title"] = _safe_cell(new["title"])
+        rows.append({**{k: "" for k in FIELDS}, **new, "received_on": today})
         have[a["id"]] = rows[-1]; added.append(a["id"])
     _write(path, rows)
     return added
 
 
+def _safe_cell(v):
+    """Stop spreadsheet formula injection from remote titles."""
+    return "'" + v if v[:1] in ("=", "+", "-", "@") else v
+
+
 def _write(path, rows):
     rows.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
+    extra = sorted({k for r in rows for k in r} - set(FIELDS))
     tmp = path + ".tmp"
-    with open(tmp, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS); w.writeheader(); w.writerows(rows)
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS + extra, restval="")
+        w.writeheader(); w.writerows(rows)
     os.replace(tmp, path)
 
 
@@ -173,7 +190,7 @@ def fill_severity(path, get, limit=50, pause=2.0):
     for r in sorted(rows, key=lambda r: (r["date"], r["id"]), reverse=True):
         if done >= limit:
             break
-        if r["severity"].strip() or not r["url"]:
+        if r["severity"].strip() or not r["url"].startswith(BASE + "/"):
             continue
         if done:
             time.sleep(pause)

@@ -34,7 +34,7 @@ class NoteUrl(unittest.TestCase):
 class Fill(unittest.TestCase):
     def setUp(self):
         self.p = os.path.join(tempfile.mkdtemp(), "r.csv")
-        rows = [{"id": f"CIVN-2026-000{i}", "date": "2026-01-0" + str(i), "title": "t", "url": f"u{i}"} for i in (1, 2, 3)]
+        rows = [{"id": f"CIVN-2026-000{i}", "date": "2026-01-0" + str(i), "title": "t", "url": certin.BASE + f"/x?{i}"} for i in (1, 2, 3)]
         certin.update_register(self.p, rows, today="2026-11-28")
         regs = list(csv.DictReader(open(self.p)))
         regs[0]["severity"] = "LOW (our view)"

@@ -3,7 +3,7 @@
 Pulls CERT-In advisories, appends new ones to the register, prints what still
 needs an applicability assessment.
 """
-import argparse, datetime, sys
+import argparse, datetime, http.client, sys
 from regwatch.certin import fetch_year, update_register, untriaged, record_success, stale_note, fill_severity, _opener_get
 
 
@@ -19,7 +19,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         advisories = fetch_year(a.year)
-    except OSError as e:
+    except (OSError, http.client.HTTPException, ValueError) as e:
         print(f"FETCH FAILED after retries: {e}", file=sys.stderr)
         print(stale_note(a.state, max_days=a.max_age_days) or "Last successful fetch is recent; retry later.",
               file=sys.stderr)
@@ -30,7 +30,7 @@ def main(argv=None):
         try:
             n = fill_severity(a.register, _opener_get(), limit=a.severity)
             print(f"severity filled for {n} rows")
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             print(f"severity fetch stopped: {e}; rows done so far are saved", file=sys.stderr)
     for i in added:
         print("NEW", i)
