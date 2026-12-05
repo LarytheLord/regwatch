@@ -42,6 +42,16 @@ class EmptyYear(unittest.TestCase):
                 certin.fetch_list("VLNLIST02", 2027, pause=0)
 
 
+    def test_real_site_page_with_nav_but_not_a_list_is_failure(self):
+        # Saved CERT-In page (pageid=AUTHORITY, 5 Dec 2026): full site nav, no list heading.
+        path = os.path.join(os.path.dirname(__file__), "fixtures", "nonlist_authority.html")
+        page = open(path, encoding="utf-8", errors="replace").read()
+        for pageid in ("PUBADVLIST02", "VLNLIST02"):
+            with mock.patch.object(certin, "_opener_get", return_value=lambda u: page):
+                with self.assertRaises(OSError):
+                    certin.fetch_list(pageid, 2027, pause=0)
+
+
 class HandEdited(unittest.TestCase):
     def test_extra_and_missing_columns_survive(self):
         reg, _ = _tmp()
