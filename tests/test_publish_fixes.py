@@ -52,6 +52,16 @@ class EmptyYear(unittest.TestCase):
                     certin.fetch_list(pageid, 2027, pause=0)
 
 
+class LaterPage(unittest.TestCase):
+    def test_error_page_after_first_page_is_failure(self):
+        first = open(os.path.join(os.path.dirname(__file__), "fixtures", "civn_2026_p1.html"), encoding="utf-8", errors="replace").read()
+        bad = open(os.path.join(os.path.dirname(__file__), "fixtures", "nonlist_authority.html"), encoding="utf-8", errors="replace").read()
+        pages = iter([first, bad])
+        with mock.patch.object(certin, "_opener_get", return_value=lambda u: next(pages)):
+            with self.assertRaises(OSError):
+                certin.fetch_list("VLNLIST02", 2026, pause=0)
+
+
 class HandEdited(unittest.TestCase):
     def test_extra_and_missing_columns_survive(self):
         reg, _ = _tmp()

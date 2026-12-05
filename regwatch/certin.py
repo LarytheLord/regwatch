@@ -135,7 +135,12 @@ def fetch_list(pageid, year, max_pages=60, pause=2.0, tries=3, wait=20.0):
             break
         time.sleep(pause)
         have = {r["id"] for r in rows}
-        more = [r for r in parse(get(f"{url}&next={len(rows)}")) if r["id"] not in have]
+        nurl = f"{url}&next={len(rows)}"
+        page = get(nurl)
+        got = parse(page)
+        if not got:
+            _check_empty(pageid, page, nurl)  # an error page mid-list must not end it quietly
+        more = [r for r in got if r["id"] not in have]
         if not more:
             break
         rows += more
