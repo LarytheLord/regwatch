@@ -29,6 +29,19 @@ class LayoutChange(unittest.TestCase):
             self.assertEqual(main(["certin", "--register", reg, "--state", state]), 2)
 
 
+class EmptyYear(unittest.TestCase):
+    def test_real_list_page_with_no_items_is_ok(self):
+        page = "<html><h1>Vulnerability Notes</h1><p>No records</p></html>"
+        with mock.patch.object(certin, "_opener_get", return_value=lambda u: page):
+            self.assertEqual(certin.fetch_list("VLNLIST02", 2027, pause=0), [])
+
+    def test_ids_present_but_unparsed_is_failure(self):
+        page = "<html><h1>Vulnerability Notes</h1><div>CIVN-2027-0001 new format</div></html>"
+        with mock.patch.object(certin, "_opener_get", return_value=lambda u: page):
+            with self.assertRaises(OSError):
+                certin.fetch_list("VLNLIST02", 2027, pause=0)
+
+
 class HandEdited(unittest.TestCase):
     def test_extra_and_missing_columns_survive(self):
         reg, _ = _tmp()
@@ -37,7 +50,7 @@ class HandEdited(unittest.TestCase):
         certin.update_register(reg, [{"id": "CIAD-2026-0002", "date": "2026-01-02", "title": "u", "url": ""}])
         rows = list(csv.DictReader(open(reg)))
         self.assertEqual({r["id"]: r["owner"] for r in rows}, {"CIAD-2026-0001": "alice", "CIAD-2026-0002": ""})
-        self.assertEqual(certin.untriaged(reg, since=""), certin.untriaged(reg, since=""))
+        self.assertEqual(len(certin.untriaged(reg, since="")), 2)
 
     def test_person_edited_url_is_kept(self):
         reg, _ = _tmp()

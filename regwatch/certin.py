@@ -102,6 +102,17 @@ def stale_note(state_path, today=None, max_days=2):
 
 
 LISTS = {"PUBADVLIST02": parse_advisories, "VLNLIST02": parse_notes}
+# Heading each real list page shows, and the item id prefix it lists.
+MARKERS = {"PUBADVLIST02": ("Advisories", "CIAD-"), "VLNLIST02": ("Vulnerability Notes", "CIVN-")}
+
+
+def _check_empty(pageid, page, url):
+    """An empty list is fine (early January) only if the page is a real list page with no items.
+    Item ids on the page that did not parse, or a missing heading, mean the layout changed."""
+    heading, prefix = MARKERS[pageid]
+    text = _text(page)
+    if heading not in text or prefix in text:
+        raise OSError(f"no items parsed from {url}; page layout may have changed")
 
 
 def _opener_get(tries=3, wait=20.0):
@@ -115,11 +126,10 @@ def fetch_list(pageid, year, max_pages=60, pause=2.0, tries=3, wait=20.0):
     Page size differs by list (15 advisories, 20 notes), so stop on no new ids, not on size."""
     parse, get = LISTS[pageid], _opener_get(tries, wait)
     url = f"{BASE}/s2cMainServlet?pageid={pageid}&year={year}"
-    rows = parse(get(url))
+    page = get(url)
+    rows = parse(page)
     if not rows:
-        # A list page with no rows means CERT-In changed its layout or served an error page.
-        # Treat it as a failed fetch so the stale clock is not reset.
-        raise OSError(f"no items parsed from {url}; page layout may have changed")
+        _check_empty(pageid, page, url)
     for _ in range(max_pages):
         if not rows:
             break
@@ -168,7 +178,7 @@ def update_register(path, advisories, today=None):
 
 def _safe_cell(v):
     """Stop spreadsheet formula injection from remote titles."""
-    return "'" + v if v[:1] in ("=", "+", "-", "@") else v
+    return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
 def _write(path, rows):
