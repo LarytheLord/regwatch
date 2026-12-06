@@ -110,8 +110,11 @@ def _check_empty(pageid, page, url):
     """An empty list is fine (early January) only if the page is a real list page with no items.
     Item ids on the page that did not parse, or a missing heading, mean the layout changed."""
     heading, prefix = MARKERS[pageid]
-    text = _text(page)
-    if heading not in text or prefix in text:
+    # The list name also appears in nav and breadcrumb links, so only a heading tag counts.
+    # CERT-In leaves its H2 unclosed, so a heading ends at </hN>, <br>, <div> or <table>.
+    heads = " ".join(_text(h) for h in re.findall(
+        r"<h[1-3]\b[^>]*>(.{0,400}?)(?:</h[1-3]>|<br\b|<div\b|<table\b)", page, flags=re.I | re.S))
+    if heading not in heads or prefix in _text(page):
         raise OSError(f"no items parsed from {url}; page layout may have changed")
 
 
@@ -135,7 +138,12 @@ def fetch_list(pageid, year, max_pages=60, pause=2.0, tries=3, wait=20.0):
             break
         time.sleep(pause)
         have = {r["id"] for r in rows}
-        more = [r for r in parse(get(f"{url}&next={len(rows)}")) if r["id"] not in have]
+        nurl = f"{url}&next={len(rows)}"
+        page = get(nurl)
+        got = parse(page)
+        if not got:
+            _check_empty(pageid, page, nurl)  # an error page mid-list must not end it quietly
+        more = [r for r in got if r["id"] not in have]
         if not more:
             break
         rows += more
@@ -151,7 +159,12 @@ def _read(path):
     if not os.path.exists(path):
         return []
     with open(path, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+        reader, rows = csv.DictReader(f), []
+        for r in reader:
+            # More cells than headers would be dropped on rewrite; a blank trailing cell is harmless.
+            if any(v.strip() for v in r.get(None, [])):
+                raise ValueError(f"{path} line {reader.line_num} has more cells than the header; fix it by hand first")
+            rows.append(r)
     # Tolerate hand-edited files: missing columns and short rows become "", extra columns are kept.
     return [{**{k: "" for k in FIELDS}, **{k: (v or "") for k, v in r.items() if k is not None}} for r in rows]
 

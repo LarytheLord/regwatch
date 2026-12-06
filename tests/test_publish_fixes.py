@@ -52,6 +52,16 @@ class EmptyYear(unittest.TestCase):
                     certin.fetch_list(pageid, 2027, pause=0)
 
 
+class LaterPage(unittest.TestCase):
+    def test_error_page_after_first_page_is_failure(self):
+        first = open(os.path.join(os.path.dirname(__file__), "fixtures", "civn_2026_p1.html"), encoding="utf-8", errors="replace").read()
+        bad = open(os.path.join(os.path.dirname(__file__), "fixtures", "nonlist_authority.html"), encoding="utf-8", errors="replace").read()
+        pages = iter([first, bad])
+        with mock.patch.object(certin, "_opener_get", return_value=lambda u: next(pages)):
+            with self.assertRaises(OSError):
+                certin.fetch_list("VLNLIST02", 2026, pause=0)
+
+
 class HandEdited(unittest.TestCase):
     def test_extra_and_missing_columns_survive(self):
         reg, _ = _tmp()
@@ -88,6 +98,56 @@ class Severity(unittest.TestCase):
         calls = []
         certin.fill_severity(reg, lambda u: calls.append(u) or "", pause=0)
         self.assertEqual(calls, [])
+
+
+class HeadingTag(unittest.TestCase):
+    def test_breadcrumb_link_alone_is_not_a_list_heading(self):
+        # Real CERT-In pages carry "Vulnerability Notes" in a breadcrumb link; only the H2 marks a list page.
+        page = ('<html><a href="/s2cMainServlet?pageid=VLNLIST"><SPAN class=subhead>'
+                '<font face="Verdana" color=blue>Vulnerability Notes</font></SPAN></a><p>Error</p></html>')
+        with mock.patch.object(certin, "_opener_get", return_value=lambda u: page):
+            with self.assertRaises(OSError):
+                certin.fetch_list("VLNLIST02", 2027, pause=0)
+
+    def test_real_h2_heading_with_no_items_is_ok(self):
+        page = ('<html><TD><BR><H2><SPAN class=subhead><font face="Verdana">Vulnerability Notes</font>'
+                '</SPAN><BR></H2></TD></html>')
+        with mock.patch.object(certin, "_opener_get", return_value=lambda u: page):
+            self.assertEqual(certin.fetch_list("VLNLIST02", 2027, pause=0), [])
+
+    def test_real_unclosed_h2_past_end_page_is_ok(self):
+        # Saved CERT-In advisories page 6 Dec 2026 (next=63, past the end): H2 is never closed, list is empty.
+        d = os.path.join(os.path.dirname(__file__), "fixtures")
+        first = open(os.path.join(d, "advisories_2026_page1.html"), encoding="utf-8", errors="replace").read()
+        end = open(os.path.join(d, "adv_2026_past_end.html"), encoding="utf-8", errors="replace").read()
+        pages = iter([first, end])
+        with mock.patch.object(certin, "_opener_get", return_value=lambda u: next(pages)):
+            self.assertEqual(len(certin.fetch_list("PUBADVLIST02", 2026, pause=0)), 15)
+
+
+class Overflow(unittest.TestCase):
+    def test_row_longer_than_header_is_refused_not_truncated(self):
+        reg, _ = _tmp()
+        with open(reg, "w", newline="") as f:
+            f.write("id,date,title,url\nCIAD-2026-0001,2026-01-01,t,,stray note\n")
+        before = open(reg).read()
+        with self.assertRaises(ValueError):
+            certin.update_register(reg, [{"id": "CIAD-2026-0002", "date": "2026-01-02", "title": "u", "url": ""}])
+        self.assertEqual(open(reg).read(), before)
+
+    def test_blank_trailing_cell_is_tolerated(self):
+        reg, _ = _tmp()
+        with open(reg, "w", newline="") as f:
+            f.write("id,date,title,url\nCIAD-2026-0001,2026-01-01,t,,\n")
+        self.assertEqual(certin.update_register(reg, []), [])
+        self.assertEqual([r["id"] for r in csv.DictReader(open(reg))], ["CIAD-2026-0001"])
+
+    def test_error_names_the_real_file_line(self):
+        reg, _ = _tmp()
+        with open(reg, "w", newline="") as f:
+            f.write('id,date,title,url\nCIAD-2026-0001,2026-01-01,"two\nlines",\nCIAD-2026-0002,2026-01-02,t,,stray\n')
+        with self.assertRaisesRegex(ValueError, "line 4 "):
+            certin.update_register(reg, [])
 
 
 if __name__ == "__main__":
