@@ -100,10 +100,6 @@ class Severity(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class HeadingTag(unittest.TestCase):
     def test_breadcrumb_link_alone_is_not_a_list_heading(self):
         # Real CERT-In pages carry "Vulnerability Notes" in a breadcrumb link; only the H2 marks a list page.
@@ -138,3 +134,21 @@ class Overflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             certin.update_register(reg, [{"id": "CIAD-2026-0002", "date": "2026-01-02", "title": "u", "url": ""}])
         self.assertEqual(open(reg).read(), before)
+
+    def test_blank_trailing_cell_is_tolerated(self):
+        reg, _ = _tmp()
+        with open(reg, "w", newline="") as f:
+            f.write("id,date,title,url\nCIAD-2026-0001,2026-01-01,t,,\n")
+        self.assertEqual(certin.update_register(reg, []), [])
+        self.assertEqual([r["id"] for r in csv.DictReader(open(reg))], ["CIAD-2026-0001"])
+
+    def test_error_names_the_real_file_line(self):
+        reg, _ = _tmp()
+        with open(reg, "w", newline="") as f:
+            f.write('id,date,title,url\nCIAD-2026-0001,2026-01-01,"two\nlines",\nCIAD-2026-0002,2026-01-02,t,,stray\n')
+        with self.assertRaisesRegex(ValueError, "line 4 "):
+            certin.update_register(reg, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

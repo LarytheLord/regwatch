@@ -159,10 +159,12 @@ def _read(path):
     if not os.path.exists(path):
         return []
     with open(path, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-    for n, r in enumerate(rows, start=2):
-        if None in r:  # more cells than headers; rewriting would drop them
-            raise ValueError(f"{path} line {n} has more cells than the header; fix it by hand first")
+        reader, rows = csv.DictReader(f), []
+        for r in reader:
+            # More cells than headers would be dropped on rewrite; a blank trailing cell is harmless.
+            if any(v.strip() for v in r.get(None, [])):
+                raise ValueError(f"{path} line {reader.line_num} has more cells than the header; fix it by hand first")
+            rows.append(r)
     # Tolerate hand-edited files: missing columns and short rows become "", extra columns are kept.
     return [{**{k: "" for k in FIELDS}, **{k: (v or "") for k, v in r.items() if k is not None}} for r in rows]
 
