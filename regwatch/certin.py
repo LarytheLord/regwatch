@@ -110,8 +110,11 @@ def _check_empty(pageid, page, url):
     """An empty list is fine (early January) only if the page is a real list page with no items.
     Item ids on the page that did not parse, or a missing heading, mean the layout changed."""
     heading, prefix = MARKERS[pageid]
-    text = _text(page)
-    if heading not in text or prefix in text:
+    # The list name also appears in nav and breadcrumb links, so only a heading tag counts.
+    # CERT-In leaves its H2 unclosed, so a heading ends at </hN>, <br>, <div> or <table>.
+    heads = " ".join(_text(h) for h in re.findall(
+        r"<h[1-3]\b[^>]*>(.{0,400}?)(?:</h[1-3]>|<br\b|<div\b|<table\b)", page, flags=re.I | re.S))
+    if heading not in heads or prefix in _text(page):
         raise OSError(f"no items parsed from {url}; page layout may have changed")
 
 
@@ -157,6 +160,9 @@ def _read(path):
         return []
     with open(path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
+    for n, r in enumerate(rows, start=2):
+        if None in r:  # more cells than headers; rewriting would drop them
+            raise ValueError(f"{path} line {n} has more cells than the header; fix it by hand first")
     # Tolerate hand-edited files: missing columns and short rows become "", extra columns are kept.
     return [{**{k: "" for k in FIELDS}, **{k: (v or "") for k, v in r.items() if k is not None}} for r in rows]
 
